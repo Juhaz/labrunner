@@ -2,6 +2,7 @@
 
 import json
 import re
+from textwrap import indent
 from typing import Any
 
 from .models import Adventure, JournalEntry, Model, Point, Stage
@@ -42,11 +43,21 @@ def _status(stage: Stage) -> str:
     return {True: "[x]", False: "[ ]", None: "[?]"}[stage.is_complete]
 
 
-def adventure(a: Adventure) -> str:
-    stages = [
-        f"{_status(s)} {i}. {s.title or 'Untitled'}  {s.id}"
-        for i, s in enumerate(a.stage_summaries, 1)
-    ]
+def _hashes(s: Stage) -> str:
+    single, multiple = s.find_code_hash_base16_v2, s.answer_code_hashes_base16_v2
+    return _lines(
+        single is not None and "findCodeHashBase16V2: " + single,
+        multiple is not None and "answerCodeHashesBase16V2: " + json.dumps(multiple),
+    )
+
+
+def adventure(a: Adventure, *, include_hashes: bool = False) -> str:
+    stages = []
+    for i, s in enumerate(a.stage_summaries, 1):
+        row = f"{_status(s)} {i}. {s.title or 'Untitled'}  {s.id}"
+        if include_hashes:
+            row += "\n" + indent(_hashes(s) or "No answer hashes available", "    ")
+        stages.append(row)
     progress = [a.adventure_type, a.completion_status]
     if a.completed_stages_count is not None:
         progress.append(f"{a.completed_stages_count}/{len(stages)} complete")
@@ -67,7 +78,6 @@ def journal(entry: JournalEntry) -> str:
 
 
 def stage(s: Stage) -> str:
-    single, multiple = s.find_code_hash_base16_v2, s.answer_code_hashes_base16_v2
     return _lines(
         f"{_status(s)} {s.title or s.id}",
         s.id,
@@ -76,12 +86,6 @@ def stage(s: Stage) -> str:
         s.geofencing_radius is not None and f"Radius: {s.geofencing_radius} m",
         s.challenge_type,
         s.question,
-        single is not None and "findCodeHashBase16V2: " + single,
-        multiple is not None and "answerCodeHashesBase16V2: " + json.dumps(multiple),
+        _hashes(s),
         s.is_complete and journal(s),
     )
-
-
-def hashes(a: Adventure) -> list[dict]:
-    keys = {"id", "title", "challengeType", "findCodeHashBase16V2", "answerCodeHashesBase16V2"}
-    return [{k: v for k, v in s.wire().items() if k in keys} for s in a.stage_summaries]

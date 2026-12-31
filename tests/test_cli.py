@@ -28,17 +28,38 @@ class CliTests(unittest.TestCase):
 
     def test_module_entry_point(self):
         result = subprocess.run(
-            [sys.executable, "-m", "labrunner", "--demo", "hashes"],
+            [sys.executable, "-m", "labrunner", "--demo", "show", "--hashes", "--json"],
             capture_output=True,
             text=True,
             timeout=15,
             check=True,
         )
         self.assertIn("Offline demo", result.stderr)
-        single, multiple = json.loads(result.stdout)
+        single, multiple = json.loads(result.stdout)["stageSummaries"]
         self.assertRegex(single["findCodeHashBase16V2"], r"^[a-f0-9]{32}$")
         self.assertNotIn("findCodeHashBase16V2", multiple)
         self.assertEqual(len(multiple["answerCodeHashesBase16V2"]), 2)
+
+    def test_show_hashes_adds_inline_values_in_one_request(self):
+        _, plain, _ = self.invoke("--demo show")
+        code, annotated, trace = self.invoke("--demo show --hashes --debug")
+        self.assertEqual(code, 0)
+        self.assertEqual(trace.count("> GET "), 1)
+        self.assertNotIn("Base16V2", plain)
+        self.assertEqual(
+            [line for line in annotated.splitlines() if "Base16V2" not in line],
+            plain.splitlines(),
+        )
+        self.assertRegex(annotated, r"The footbridge .*\n    findCodeHashBase16V2: [a-f0-9]{32}")
+        self.assertRegex(annotated, r"The ferry landing .*\n    answerCodeHashesBase16V2: \[")
+        self.assertEqual(
+            self.invoke("--demo show --json")[1], self.invoke("--demo show --hashes --json")[1]
+        )
+
+    def test_hashes_command_is_removed(self):
+        with self.assertRaises(SystemExit) as error:
+            self.invoke("--demo hashes")
+        self.assertEqual(error.exception.code, 2)
 
     def test_demo_views_and_flag_order(self):
         self.assertIn("answerCodeHashesBase16V2", self.invoke("stage --demo")[1])
@@ -71,10 +92,10 @@ class CliTests(unittest.TestCase):
 
         env = {"LABRUNNER_CONSUMER_KEY": "fake-key", "LABRUNNER_ACCESS_TOKEN": "fake-access"}
         with patch.object(cli, "LabRunner", client), patch.dict(os.environ, env, clear=True):
-            code, out, err = self.invoke(f"hashes {adventure_id}")
+            code, out, err = self.invoke(f"show {adventure_id} --hashes --json")
             self.assertEqual((code, err), (0, ""))
             self.assertEqual(
-                json.loads(out),
+                json.loads(out)["stageSummaries"],
                 [
                     {"id": USER, "findCodeHashBase16V2": "aBcd"},
                     {"id": other, "answerCodeHashesBase16V2": ["second", "first"]},
@@ -87,7 +108,7 @@ class CliTests(unittest.TestCase):
             self.assertEqual(json.loads(multi[1])["answerCodeHashesBase16V2"], ["second", "first"])
             keys = self.invoke(f"stage {adventure_id} {USER} --fields")
             self.assertEqual(json.loads(keys[1]), sorted(stages[0]))
-            keys = self.invoke(f"hashes {adventure_id} --fields")
+            keys = self.invoke(f"show {adventure_id} --fields")
             self.assertEqual(json.loads(keys[1]), sorted(set(stages[0]) | set(stages[1])))
 
     def test_debug_shows_unprojected_response_only_on_stderr(self):
@@ -105,7 +126,10 @@ class CliTests(unittest.TestCase):
 
         env = {"LABRUNNER_CONSUMER_KEY": "fake-key", "LABRUNNER_ACCESS_TOKEN": "fake-access"}
         with patch.object(cli, "LabRunner", client), patch.dict(os.environ, env, clear=True):
-            for args in (f"--debug hashes {USER}", f"stage {USER} {USER} --json --debug"):
+            for args in (
+                f"--debug show {USER} --hashes --json",
+                f"stage {USER} {USER} --json --debug",
+            ):
                 code, out, err = self.invoke(args)
                 self.assertEqual(code, 0)
                 self.assertEqual(
@@ -154,10 +178,14 @@ class CliTests(unittest.TestCase):
 
         env = {"LABRUNNER_CONSUMER_KEY": "fake-key", "LABRUNNER_ACCESS_TOKEN": "fake-access"}
         with patch.object(cli, "LabRunner", client), patch.dict(os.environ, env, clear=True):
-            code, out, err = self.invoke(f"hashes {USER} --anonymous")
+            code, out, err = self.invoke(f"show {USER} --hashes --anonymous --json")
             self.assertEqual(code, 0)
-            self.assertEqual(json.loads(out), [{"id": USER}])
+            self.assertEqual(json.loads(out)["stageSummaries"], [{"id": USER}])
             self.assertIn("Anonymous request", err)
+            self.assertIn(
+                "No answer hashes available", self.invoke(f"show --hashes {USER} --anonymous")[1]
+            )
+            self.assertEqual(self.invoke(f"show {USER} --anonymous")[2], "")
             code, out, err = self.invoke(f"stage {USER} {USER} --json")
             self.assertEqual(code, 0)
             self.assertEqual(

@@ -12,7 +12,7 @@ source .venv/bin/activate
 python -m pip install -e .
 labrunner --demo show
 labrunner --demo stage
-labrunner --demo hashes
+labrunner --demo show --hashes
 labrunner --demo journals
 labrunner --demo check
 labrunner --demo submit --confirm
@@ -40,19 +40,21 @@ labrunner login "$USER_NAME"
 labrunner me
 labrunner show "$A" --json
 labrunner stage "$A" "$S"
-labrunner hashes "$A"
+labrunner show "$A" --hashes
 labrunner journals "$A"
 ```
 
-**Answer hashes** are included as returned in `stageSummaries`, individual stages and the `hashes` command. The single-answer field is `findCodeHashBase16V2`. The multiple-answer field is `answerCodeHashesBase16V2`. LabRunner accepts capitalization variants such as `findCodeHashBase16v2` and uses the field names above in JSON. It preserves hash values, array order, explicit nulls and absent fields. Anonymous details may omit both. The human-readable `show` view lists stage IDs for navigation. Use `--json` to see the full typed projection.
+**Answer hashes** appear under each stage in `show --hashes` and in the individual `stage` view. Plain `show` keeps the compact stage list. For scripts, `show --json` continues to include available hashes in `stageSummaries` with or without the flag.
+
+The single-answer field is `findCodeHashBase16V2`. The multiple-answer field is `answerCodeHashesBase16V2`. LabRunner accepts capitalization variants such as `findCodeHashBase16v2` and uses the field names above in JSON. It preserves hash values, array order, explicit nulls and absent fields. Anonymous details may omit both.
 
 Signed-in details can include account-specific hashes and journal content for unfinished stages. Treat the output as private. The `journals` command selects completed stages with journal content from those details.
 
-If a stage has no usable V2 hashes, both commands report on stderr whether they sent a bearer token. Use the commands below to inspect the exact field names returned by the API without printing values. The first lists fields for one stage, and the second lists all distinct stage fields in the adventure.
+If a stage has no usable V2 hashes, `show --hashes` and `stage` report on stderr whether they sent a bearer token. Use the commands below to inspect the exact field names returned by the API without printing values. The first lists fields for one stage, and the second lists all distinct stage fields in the adventure.
 
 ```sh
 labrunner stage "$A" "$S" --fields
-labrunner hashes "$A" --fields
+labrunner show "$A" --fields
 ```
 
 A successful `labrunner me` verifies account access. The adventure response can still omit the fields or supply empty values.
@@ -62,7 +64,7 @@ A successful `labrunner me` verifies account access. The adventure response can 
 Add `--debug` before or after a command to send the HTTP trace to stderr. Normal output stays on stdout. For example, compare the stage keys in the unprojected response with the values in the CLI output.
 
 ```sh
-labrunner --debug hashes "$A" 2>labrunner-http.log
+labrunner --debug show "$A" --hashes 2>labrunner-http.log
 labrunner stage "$A" "$S" --json --debug
 ```
 

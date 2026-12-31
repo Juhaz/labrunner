@@ -15,7 +15,7 @@ from .errors import LabError
 from .models import Stage
 from .session import logout, read_session, save_session
 
-_PUBLIC = {"show", "stage", "hashes", "journals", "search"}
+_PUBLIC = {"show", "stage", "journals", "search"}
 
 
 def parser() -> argparse.ArgumentParser:
@@ -43,7 +43,6 @@ def parser() -> argparse.ArgumentParser:
         "me": "Read the signed-in account GUID",
         "show": "Show an adventure and its stage IDs",
         "stage": "Show question, location and available answer hashes",
-        "hashes": "List stage IDs and available answer hashes as JSON",
         "journals": "List journals for completed stages",
         "search": "Search for adventures (experimental JSON)",
         "nearby": "Search for stages excluding the given adventure (experimental JSON)",
@@ -54,11 +53,17 @@ def parser() -> argparse.ArgumentParser:
         cmd = commands.add_parser(name, parents=[common], help=description, description=description)
         if name == "login":
             cmd.add_argument("username")
-        if name in {"show", "stage", "hashes", "journals", "nearby", "check", "submit"}:
+        if name in {"show", "stage", "journals", "nearby", "check", "submit"}:
             cmd.add_argument("adventure", nargs="?", help="adventure GUID")
         if name in {"stage", "check", "submit"}:
             cmd.add_argument("stage", nargs="?", help="stage GUID")
-        if name in {"stage", "hashes"}:
+        if name == "show":
+            cmd.add_argument(
+                "--hashes",
+                action="store_true",
+                help="show available answer hashes under each stage and flag missing hashes",
+            )
+        if name in {"stage", "show"}:
             cmd.add_argument(
                 "--fields",
                 action="store_true",
@@ -174,14 +179,12 @@ async def run(args: argparse.Namespace) -> int:
             emit(account, account.public_guid)
         elif cmd == "show":
             detail = await api.adventure(args.adventure)
-            emit(detail, display.adventure(detail))
-        elif cmd == "hashes":
-            detail = await api.adventure(args.adventure)
             if args.fields:
                 emit(sorted({key for s in detail.stage_summaries for key in s.source_fields}))
             else:
-                _report_missing_hashes(api, detail.stage_summaries)
-                emit(display.hashes(detail))
+                if args.hashes:
+                    _report_missing_hashes(api, detail.stage_summaries)
+                emit(detail, display.adventure(detail, include_hashes=args.hashes))
         elif cmd == "stage":
             stage = await api.stage(args.adventure, args.stage)
             if args.fields:
