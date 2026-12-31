@@ -1,0 +1,120 @@
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+
+from labrunner import LabRunner, cli
+
+USER = "C0000000-0000-4000-8000-000000000003"
+
+
+class CliTests(unittest.TestCase):
+    def invoke(self, command, stdin=""):
+        out, err = io.StringIO(), io.StringIO()
+        with patch("sys.stdin", io.StringIO(stdin)), redirect_stdout(out), redirect_stderr(err):
+            code = cli.main(command.split())
+        self.assertNotRegex(
+            out.getvalue() + err.getvalue(), r"fake-(key|pass|access|refresh|renewed)"
+        )
+        return code, out.getvalue(), err.getvalue()
+
+    def test_module_entry_point(self):
+        result = subprocess.run(
+            [sys.executable, "-m", "labrunner", "--demo", "hashes"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=True,
+        )
+        self.assertIn("Offline demo", result.stderr)
+        single, multiple = json.loads(result.stdout)
+        self.assertRegex(single["findCodeHashBase16V2"], r"^[a-f0-9]{32}$")
+        self.assertNotIn("findCodeHashBase16V2", multiple)
+        self.assertEqual(len(multiple["answerCodeHashesBase16V2"]), 2)
+
+    def test_demo_views_and_flag_order(self):
+        self.assertIn("answerCodeHashesBase16V2", self.invoke("stage --demo")[1])
+        self.assertEqual(len(json.loads(self.invoke("--json show --demo")[1])["stageSummaries"]), 2)
+        self.assertEqual(len(json.loads(self.invoke("--demo --json journals")[1])), 1)
+        self.assertEqual(json.loads(self.invoke("--demo me --json")[1]), {"publicGuid": USER})
+
+    def test_checks_and_explicit_confirmation(self):
+        self.assertEqual(self.invoke("--demo check", "wrong")[0], 1)
+        self.assertEqual(self.invoke("--demo check", "lantern")[0], 0)
+        self.assertEqual(self.invoke("--demo submit", "lantern")[0], 2)
+        code, output, err = self.invoke("--demo submit --confirm --json", "L a n t e r n\n")
+        self.assertEqual(code, 0)
+        self.assertTrue(json.loads(output)["adventureComplete"])
+        self.assertNotIn("L a n t e r n", output + err)
+        self.assertEqual(self.invoke("submit --confirm", "lantern")[0], 2)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX permissions required")
+    def test_private_login_refresh_logout_and_previous_session(self):
+        def handler(request):
+            self.assertEqual(request.headers["X-Consumer-Key"], "fake-key")
+            post = json.loads(request.content or b"{}")
+            if request.url.path.endswith("/login"):
+                self.assertEqual(post["Password"], "fake-pass")
+                return httpx.Response(
+                    200,
+                    json={
+                        "accessToken": "fake-access",
+                        "refreshToken": "fake-refresh",
+                        "expiresIn": 77,
+                    },
+                )
+            if request.url.path.endswith("/me"):
+                self.assertEqual(request.headers["Authorization"], "Bearer fake-access")
+                return httpx.Response(200, json={"publicGuid": USER})
+            if request.url.path.endswith("/refreshaccesstoken"):
+                self.assertEqual(post["RefreshToken"], "fake-refresh")
+                return httpx.Response(200, json={"accessToken": "fake-renewed"})
+            if request.url.path.endswith("/search"):
+                self.assertNotIn("Authorization", request.headers)
+                return httpx.Response(200, json=[{"title": "Test", "accessToken": "fake-access"}])
+            self.fail("Unexpected HTTP request")
+
+        def client(key, token):
+            return LabRunner(key, token, transport=httpx.MockTransport(handler))
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(cli, "LabRunner", client),
+            patch.dict(
+                os.environ,
+                {"XDG_CONFIG_HOME": tmp, "LABRUNNER_CONSUMER_KEY": "fake-key"},
+                clear=True,
+            ),
+        ):
+            path = Path(tmp) / "labrunner" / "session.json"
+            self.assertEqual(self.invoke("login person --json", "fake-pass\n")[0], 0)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+            self.assertNotRegex(path.read_text(), r"fake-(pass|key)")
+            self.assertEqual(
+                json.loads(path.read_text()),
+                {"accessToken": "fake-access", "refreshToken": "fake-refresh", "expiresIn": 77},
+            )
+            # Compact JSON written by the previous CLI.
+            path.write_text(
+                '{"accessToken":"fake-access","refreshToken":"fake-refresh","expiresIn":77}'
+            )
+            self.assertEqual(self.invoke("me")[1].strip(), USER)
+            search = self.invoke("search --anonymous --lat 20 --lon -40 --radius 30")
+            self.assertEqual(json.loads(search[1]), [{"title": "Test"}])
+            self.assertEqual(self.invoke("refresh")[0], 0)
+            self.assertEqual(json.loads(path.read_text()), {"accessToken": "fake-renewed"})
+            path.chmod(0o644)
+            self.assertIn("private", self.invoke("me")[2])
+            self.assertEqual(self.invoke("--demo logout")[0], 2)
+            self.assertTrue(path.exists())
+            self.assertEqual(self.invoke("logout")[0], 0)
+            self.assertFalse(path.exists())
