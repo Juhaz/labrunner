@@ -108,6 +108,29 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Authorization", self.calls[0].headers)
         self.assertEqual(str(self.calls[0].url), BASE + "/public/adventures/" + A)
 
+    async def test_v2_aliases_are_used_by_local_checks(self):
+        single = STAGE.copy()
+        single["FindCodeHashBase16v2"] = single.pop("findCodeHashBase16V2")
+        multi = {**single, "challengeType": "MultiChoice", "answerCodeHashesBase16v2": [DIGEST]}
+        for stage in (single, multi):
+            async with self.client(
+                {"publicGuid": USER}, {**DETAIL, "stageSummaries": [stage]}
+            ) as api:
+                self.assertTrue(await api.check_answer(A, S, ANSWER, fix()))
+                self.assertTrue(all(r.method == "GET" for r in self.calls))
+
+    async def test_hash_version_and_canonical_value_are_preserved(self):
+        stage = {
+            "id": S,
+            "findCodeHashBase16v2": "alternate",
+            "findCodeHashBase16V2": "original",
+            "answerCodeHashesBase16": ["other-version"],
+        }
+        async with self.client({**DETAIL, "stageSummaries": [stage]}) as api:
+            parsed = await api.stage(A, S)
+            self.assertEqual(parsed.wire(), {"id": S, "findCodeHashBase16V2": "original"})
+            self.assertEqual(set(parsed.source_fields), set(stage))
+
     async def test_hashes_journals_and_optional_fields(self):
         done = {
             **STAGE,

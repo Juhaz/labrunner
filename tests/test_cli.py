@@ -46,6 +46,82 @@ class CliTests(unittest.TestCase):
         self.assertEqual(len(json.loads(self.invoke("--demo --json journals")[1])), 1)
         self.assertEqual(json.loads(self.invoke("--demo me --json")[1]), {"publicGuid": USER})
 
+    def test_signed_in_hash_fields_reach_both_commands(self):
+        adventure_id = "a0000000-0000-4000-8000-000000000001"
+        other = "b0000000-0000-4000-8000-000000000002"
+        stages = [
+            {"id": USER, "findCodeHashBase16v2": "aBcd", "privateNote": "omit-me"},
+            {"id": other, "AnswerCodeHashesBase16v2": ["second", "first"]},
+        ]
+
+        def handler(request):
+            self.assertEqual(request.headers["Authorization"], "Bearer fake-access")
+            self.assertTrue(request.url.path.endswith("/public/adventures/" + adventure_id))
+            return httpx.Response(
+                200,
+                json={
+                    "adventureGuid": adventure_id,
+                    "title": "Walk",
+                    "stageSummaries": stages,
+                },
+            )
+
+        def client(key, token):
+            return LabRunner(key, token, transport=httpx.MockTransport(handler))
+
+        env = {"LABRUNNER_CONSUMER_KEY": "fake-key", "LABRUNNER_ACCESS_TOKEN": "fake-access"}
+        with patch.object(cli, "LabRunner", client), patch.dict(os.environ, env, clear=True):
+            code, out, err = self.invoke(f"hashes {adventure_id}")
+            self.assertEqual((code, err), (0, ""))
+            self.assertEqual(
+                json.loads(out),
+                [
+                    {"id": USER, "findCodeHashBase16V2": "aBcd"},
+                    {"id": other, "answerCodeHashesBase16V2": ["second", "first"]},
+                ],
+            )
+            self.assertIn(
+                "findCodeHashBase16V2: aBcd", self.invoke(f"stage {adventure_id} {USER}")[1]
+            )
+            multi = self.invoke(f"stage {adventure_id} {other} --json")
+            self.assertEqual(json.loads(multi[1])["answerCodeHashesBase16V2"], ["second", "first"])
+            keys = self.invoke(f"stage {adventure_id} {USER} --fields")
+            self.assertEqual(json.loads(keys[1]), sorted(stages[0]))
+            keys = self.invoke(f"hashes {adventure_id} --fields")
+            self.assertEqual(json.loads(keys[1]), sorted(set(stages[0]) | set(stages[1])))
+
+    def test_missing_hashes_explain_token_use_on_stderr(self):
+        def client(key, token):
+            def handler(request):
+                stage = {"id": USER}
+                if "Authorization" in request.headers:
+                    stage.update(findCodeHashBase16v2=None, answerCodeHashesBase16v2=[])
+                return httpx.Response(
+                    200,
+                    json={
+                        "adventureGuid": USER,
+                        "title": "Walk",
+                        "stageSummaries": [stage],
+                    },
+                )
+
+            return LabRunner(key, token, transport=httpx.MockTransport(handler))
+
+        env = {"LABRUNNER_CONSUMER_KEY": "fake-key", "LABRUNNER_ACCESS_TOKEN": "fake-access"}
+        with patch.object(cli, "LabRunner", client), patch.dict(os.environ, env, clear=True):
+            code, out, err = self.invoke(f"hashes {USER} --anonymous")
+            self.assertEqual(code, 0)
+            self.assertEqual(json.loads(out), [{"id": USER}])
+            self.assertIn("Anonymous request", err)
+            code, out, err = self.invoke(f"stage {USER} {USER} --json")
+            self.assertEqual(code, 0)
+            self.assertEqual(
+                json.loads(out),
+                {"id": USER, "findCodeHashBase16V2": None, "answerCodeHashesBase16V2": []},
+            )
+            self.assertIn("bearer token was sent", err)
+            self.assertIn("--fields", err)
+
     def test_checks_and_explicit_confirmation(self):
         self.assertEqual(self.invoke("--demo check", "wrong")[0], 1)
         self.assertEqual(self.invoke("--demo check", "lantern")[0], 0)

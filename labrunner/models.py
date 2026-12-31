@@ -2,7 +2,7 @@
 
 from typing import Annotated, Any, Self
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, StringConstraints, model_validator
 from pydantic.alias_generators import to_camel
 
 GUID = Annotated[
@@ -65,6 +65,11 @@ class JournalEntry(Journal):
     title: str | None = None
 
 
+_HASH_NAMES = {
+    name.casefold(): name for name in ("findCodeHashBase16V2", "answerCodeHashesBase16V2")
+}
+
+
 class Stage(JournalEntry):
     description: str | None = None
     key_image_url: str | None = None
@@ -76,6 +81,28 @@ class Stage(JournalEntry):
     is_final: bool | None = None
     find_code_hash_base16_v2: str | None = None
     answer_code_hashes_base16_v2: list[str] | None = None
+
+    _source_fields: tuple[str, ...] = PrivateAttr(default=())
+
+    @property
+    def source_fields(self) -> tuple[str, ...]:
+        """Original stage field names for diagnostics, without retaining unknown values."""
+        return self._source_fields
+
+    @model_validator(mode="wrap")
+    @classmethod
+    def parse_stage(cls, data: Any, handler) -> Self:
+        if not isinstance(data, dict):
+            return handler(data)
+        # Normalize casing only for the two V2 fields. Never treat another
+        # hash version as V2, or overwrite an explicit canonical value.
+        normalized = data.copy()
+        for key in data:
+            if isinstance(key, str) and (name := _HASH_NAMES.get(key.casefold())):
+                normalized.setdefault(name, data[key])
+        stage = handler(normalized)
+        stage._source_fields = tuple(data)
+        return stage
 
 
 class Adventure(Model):

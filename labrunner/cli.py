@@ -12,6 +12,7 @@ from typing import Any
 from . import demo, display
 from .client import LabRunner
 from .errors import LabError
+from .models import Stage
 from .session import logout, read_session, save_session
 
 _PUBLIC = {"show", "stage", "hashes", "journals", "search"}
@@ -52,6 +53,12 @@ def parser() -> argparse.ArgumentParser:
             cmd.add_argument("adventure", nargs="?", help="adventure GUID")
         if name in {"stage", "check", "submit"}:
             cmd.add_argument("stage", nargs="?", help="stage GUID")
+        if name in {"stage", "hashes"}:
+            cmd.add_argument(
+                "--fields",
+                action="store_true",
+                help="list original stage field names only, without values",
+            )
         if name in {"check", "submit"}:
             cmd.add_argument("--fix", type=Path, help="current GeolocationPosition JSON file")
         if name == "submit":
@@ -106,6 +113,22 @@ def _validate(args: argparse.Namespace) -> None:
             setattr(args, name, default)
 
 
+def _report_missing_hashes(api: LabRunner, stages: list[Stage]) -> None:
+    missing = [
+        s for s in stages if not (s.find_code_hash_base16_v2 or s.answer_code_hashes_base16_v2)
+    ]
+    if not missing:
+        return
+    if api.has_access_token:
+        hint = "A bearer token was sent. Use --fields to inspect the returned stage field names."
+    else:
+        hint = "Anonymous request. Sign in with labrunner login and omit --anonymous."
+    print(
+        f"No usable V2 answer hashes for {len(missing)} of {len(stages)} stages. {hint}",
+        file=sys.stderr,
+    )
+
+
 async def run(args: argparse.Namespace) -> int:
     def emit(value: Any, human: str | None = None) -> None:
         print(display.as_json(value) if args.json or human is None else display.clean(human))
@@ -143,10 +166,19 @@ async def run(args: argparse.Namespace) -> int:
             detail = await api.adventure(args.adventure)
             emit(detail, display.adventure(detail))
         elif cmd == "hashes":
-            emit(display.hashes(await api.adventure(args.adventure)))
+            detail = await api.adventure(args.adventure)
+            if args.fields:
+                emit(sorted({key for s in detail.stage_summaries for key in s.source_fields}))
+            else:
+                _report_missing_hashes(api, detail.stage_summaries)
+                emit(display.hashes(detail))
         elif cmd == "stage":
             stage = await api.stage(args.adventure, args.stage)
-            emit(stage, display.stage(stage))
+            if args.fields:
+                emit(sorted(stage.source_fields))
+            else:
+                _report_missing_hashes(api, [stage])
+                emit(stage, display.stage(stage))
         elif cmd == "journals":
             entries = await api.journals(args.adventure)
             rendered = "\n\n".join(f"{e.title or e.id}\n{display.journal(e)}" for e in entries)

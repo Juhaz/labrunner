@@ -44,9 +44,18 @@ labrunner hashes "$A"
 labrunner journals "$A"
 ```
 
-**Answer hashes** are included as returned in `stageSummaries`, individual stages and the `hashes` command. The single-answer field is `findCodeHashBase16V2`. The multiple-answer field is `answerCodeHashesBase16V2`. JSON preserves case, array order, explicit nulls and absent fields. Anonymous details may omit both. The human-readable `show` view lists stage IDs for navigation. Use `--json` to see the full typed projection.
+**Answer hashes** are included as returned in `stageSummaries`, individual stages and the `hashes` command. The single-answer field is `findCodeHashBase16V2`. The multiple-answer field is `answerCodeHashesBase16V2`. LabRunner accepts capitalization variants such as `findCodeHashBase16v2` and uses the field names above in JSON. It preserves hash values, array order, explicit nulls and absent fields. Anonymous details may omit both. The human-readable `show` view lists stage IDs for navigation. Use `--json` to see the full typed projection.
 
 Signed-in details can include account-specific hashes and journal content for unfinished stages. Treat the output as private. The `journals` command selects completed stages with journal content from those details.
+
+If a stage has no usable V2 hashes, both commands report on stderr whether they sent a bearer token. Use the commands below to inspect the exact field names returned by the API without printing values. The first lists fields for one stage, and the second lists all distinct stage fields in the adventure.
+
+```sh
+labrunner stage "$A" "$S" --fields
+labrunner hashes "$A" --fields
+```
+
+A successful `labrunner me` verifies account access. The adventure response can still omit the fields or supply empty values.
 
 ### Sessions
 

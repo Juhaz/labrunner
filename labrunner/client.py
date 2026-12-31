@@ -80,6 +80,11 @@ class LabRunner:
         self._token = access_token
         self._http = httpx.AsyncClient(transport=transport, timeout=timeout, follow_redirects=False)
 
+    @property
+    def has_access_token(self) -> bool:
+        """Whether this client sends a bearer token on adventure reads."""
+        return self._token is not None
+
     async def __aenter__(self) -> Self:
         await self._http.__aenter__()
         return self
