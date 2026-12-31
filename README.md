@@ -57,6 +57,19 @@ labrunner hashes "$A" --fields
 
 A successful `labrunner me` verifies account access. The adventure response can still omit the fields or supply empty values.
 
+### Inspect HTTP requests and responses
+
+Add `--debug` before or after a command to send the HTTP trace to stderr. Normal output stays on stdout. For example, compare the stage keys in the unprojected response with the values in the CLI output.
+
+```sh
+labrunner --debug hashes "$A" 2>labrunner-http.log
+labrunner stage "$A" "$S" --json --debug
+```
+
+The trace includes the method, URL, request headers and body, response status, headers and decoded body, including error responses. It shows original field names before Pydantic validation. HTTPX decompresses content. The trace masks authorization, consumer keys, cookies, passwords, tokens and submitted answer fields. Sensitive JSON bodies may be reformatted during redaction. Non-JSON bodies from login, refresh and submission are suppressed.
+
+**Keep traces private.** They can contain usernames, coordinates, answer hashes, journals and unknown service fields. Use `--fields` alone when you only need names. For library use, pass a callback such as `LabRunner(consumer_key, trace=print)` to receive each redacted message.
+
 ### Sessions
 
 - Passwords and answers use a masked terminal prompt or standard input. The CLI saves only tokens and reported expiry information. On POSIX, the file is `$XDG_CONFIG_HOME/labrunner/session.json` or `~/.config/labrunner/session.json`, with mode 0600 in a 0700 directory. Tokens are plaintext on disk.

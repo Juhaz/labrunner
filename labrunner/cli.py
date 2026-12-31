@@ -22,6 +22,11 @@ def parser() -> argparse.ArgumentParser:
     # Accept global flags before or after a subcommand without resetting earlier flags.
     common = argparse.ArgumentParser(add_help=False, argument_default=argparse.SUPPRESS)
     common.add_argument("--json", action="store_true", help="emit JSON on stdout")
+    common.add_argument(
+        "--debug",
+        action="store_true",
+        help="print HTTP requests and responses with credentials redacted to stderr",
+    )
     common.add_argument("--demo", action="store_true", help="run a fictional offline adventure")
     common.add_argument("--anonymous", action="store_true", help="ignore sessions for public reads")
     root = argparse.ArgumentParser(
@@ -85,16 +90,21 @@ def _consumer_key() -> str:
     return key
 
 
+def _debug(message: str) -> None:
+    print(message, file=sys.stderr)
+
+
 def _client(args: argparse.Namespace) -> LabRunner:
+    trace = _debug if args.debug else None
     if args.demo:
-        return demo.client()
+        return demo.client(trace=trace)
     key = _consumer_key()
     token = None
     if not args.anonymous and args.command not in {"login", "refresh"}:
         token = os.environ.get("LABRUNNER_ACCESS_TOKEN")
         if token is None and (saved := read_session()):
             token = saved.access_token
-    return LabRunner(key, token)
+    return LabRunner(key, token, trace=trace)
 
 
 def _validate(args: argparse.Namespace) -> None:
@@ -220,7 +230,10 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(
             run(
                 parser().parse_args(
-                    argv, namespace=argparse.Namespace(json=False, demo=False, anonymous=False)
+                    argv,
+                    namespace=argparse.Namespace(
+                        json=False, demo=False, anonymous=False, debug=False
+                    ),
                 )
             )
         )

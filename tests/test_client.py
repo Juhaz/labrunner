@@ -37,7 +37,7 @@ def fix():
 
 
 class ClientTests(unittest.IsolatedAsyncioTestCase):
-    def client(self, *replies, token="plain.token=="):
+    def client(self, *replies, token="plain.token==", trace=None):
         self.calls = []
         queue = iter(replies)
 
@@ -53,7 +53,7 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
                 return reply
             return httpx.Response(200, json=reply)
 
-        return LabRunner("app-key", token, transport=httpx.MockTransport(respond))
+        return LabRunner("app-key", token, transport=httpx.MockTransport(respond), trace=trace)
 
     async def test_credentials_and_headers(self):
         session = {"accessToken": "abc", "refreshToken": "r1", "expiresIn": 132}
@@ -96,6 +96,58 @@ class ClientTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(req.headers["Accept"], "application/json")
             self.assertEqual(req.headers["Content-Type"], "application/json")
             self.assertNotIn("Cookie", req.headers)
+
+    async def test_debug_redacts_login_and_refresh_without_mutating_data(self):
+        trace = []
+        session = {
+            "accessToken": "new-access",
+            "refreshToken": "new-refresh",
+            "expiresIn": 123,
+            "extra": [{"access_token": "nested-secret"}],
+        }
+        async with self.client(
+            session, {"accessToken": "rotated-value"}, trace=trace.append
+        ) as api:
+            signed = await api.login("person", "password-value")
+            refreshed = await api.refresh(signed.refresh_token)
+            self.assertEqual(refreshed.access_token, "rotated-value")
+        self.assertEqual(json.loads(self.calls[0].content)["Password"], "password-value")
+        self.assertEqual(json.loads(self.calls[1].content)["RefreshToken"], "new-refresh")
+        self.assertEqual(len(trace), 4)
+        self.assertIn('"Password": "[redacted]"', trace[0])
+        self.assertIn('"expiresIn": 123', trace[1])
+        self.assertIn('"RefreshToken": "[redacted]"', trace[2])
+        for secret in (
+            "app-key",
+            "password-value",
+            "new-access",
+            "new-refresh",
+            "rotated-value",
+            "nested-secret",
+        ):
+            self.assertNotIn(secret, "".join(trace))
+
+    async def test_debug_precedes_http_and_json_errors(self):
+        for status in (200, 429):
+            trace = []
+            text = (
+                "unexpected upstream body"
+                if status == 200
+                else "rate limited plain.token== app-key"
+            )
+            async with self.client(httpx.Response(status, text=text), trace=trace.append) as api:
+                with self.assertRaises(LabError):
+                    await api.me()
+            self.assertEqual(len(trace), 2)
+            self.assertIn(f"HTTP/1.1 {status}", trace[1])
+            self.assertIn(text.split()[0], trace[1])
+            self.assertNotRegex(trace[1], "plain.token|app-key")
+        trace = []
+        async with self.client(httpx.ReadTimeout("private"), trace=trace.append) as api:
+            with self.assertRaises(LabError):
+                await api.me()
+        self.assertEqual(len(trace), 1)
+        self.assertIn("> GET", trace[0])
 
     async def test_anonymous(self):
         item = {"id": S, "question": "Which date?"}

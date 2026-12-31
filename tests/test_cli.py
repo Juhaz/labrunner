@@ -66,8 +66,8 @@ class CliTests(unittest.TestCase):
                 },
             )
 
-        def client(key, token):
-            return LabRunner(key, token, transport=httpx.MockTransport(handler))
+        def client(key, token, **options):
+            return LabRunner(key, token, transport=httpx.MockTransport(handler), **options)
 
         env = {"LABRUNNER_CONSUMER_KEY": "fake-key", "LABRUNNER_ACCESS_TOKEN": "fake-access"}
         with patch.object(cli, "LabRunner", client), patch.dict(os.environ, env, clear=True):
@@ -90,8 +90,53 @@ class CliTests(unittest.TestCase):
             keys = self.invoke(f"hashes {adventure_id} --fields")
             self.assertEqual(json.loads(keys[1]), sorted(set(stages[0]) | set(stages[1])))
 
+    def test_debug_shows_unprojected_response_only_on_stderr(self):
+        raw = f'{{"id":"{USER}", "findCodeHashBase16v2":"AA", "unknownField": 123}}'
+
+        def client(key, token, **options):
+            def handler(request):
+                return httpx.Response(
+                    200,
+                    text=(f'{{"adventureGuid":"{USER}","title":"Walk","stageSummaries":[{raw}]}}'),
+                    headers={"Set-Cookie": "fake-renewed", "X-Example": "visible"},
+                )
+
+            return LabRunner(key, token, transport=httpx.MockTransport(handler), **options)
+
+        env = {"LABRUNNER_CONSUMER_KEY": "fake-key", "LABRUNNER_ACCESS_TOKEN": "fake-access"}
+        with patch.object(cli, "LabRunner", client), patch.dict(os.environ, env, clear=True):
+            for args in (f"--debug hashes {USER}", f"stage {USER} {USER} --json --debug"):
+                code, out, err = self.invoke(args)
+                self.assertEqual(code, 0)
+                self.assertEqual(
+                    json.loads(out), json.loads(self.invoke(args.replace("--debug", "").strip())[1])
+                )
+                self.assertNotIn("unknownField", out)
+                self.assertIn("findCodeHashBase16V2", out)
+                self.assertIn(
+                    "> GET https://api.groundspeak.com/adventuresmobile/v1/public/adventures/"
+                    + USER,
+                    err,
+                )
+                self.assertIn("Authorization: Bearer [redacted]", err)
+                self.assertIn("X-Consumer-Key: [redacted]", err)
+                self.assertIn("< HTTP/1.1 200 OK", err)
+                self.assertIn("X-Example: visible", err)
+                self.assertIn(raw, err)
+
+    def test_debug_traces_every_exchange_without_sending_extra_requests(self):
+        code, out, err = self.invoke("--demo submit --confirm --debug --json", "light")
+        self.assertEqual(code, 0)
+        self.assertTrue(json.loads(out)["adventureComplete"])
+        self.assertEqual(err.count("> GET "), 2)
+        self.assertEqual(err.count("> POST "), 1)
+        self.assertEqual(err.count("< HTTP/1.1 200"), 3)
+        self.assertIn('"Answer": "[redacted]"', err)
+        self.assertNotIn('"light"', err)
+        self.assertIn("answerCodeHashesBase16V2", err)
+
     def test_missing_hashes_explain_token_use_on_stderr(self):
-        def client(key, token):
+        def client(key, token, **options):
             def handler(request):
                 stage = {"id": USER}
                 if "Authorization" in request.headers:
@@ -105,7 +150,7 @@ class CliTests(unittest.TestCase):
                     },
                 )
 
-            return LabRunner(key, token, transport=httpx.MockTransport(handler))
+            return LabRunner(key, token, transport=httpx.MockTransport(handler), **options)
 
         env = {"LABRUNNER_CONSUMER_KEY": "fake-key", "LABRUNNER_ACCESS_TOKEN": "fake-access"}
         with patch.object(cli, "LabRunner", client), patch.dict(os.environ, env, clear=True):
@@ -158,8 +203,8 @@ class CliTests(unittest.TestCase):
                 return httpx.Response(200, json=[{"title": "Test", "accessToken": "fake-access"}])
             self.fail("Unexpected HTTP request")
 
-        def client(key, token):
-            return LabRunner(key, token, transport=httpx.MockTransport(handler))
+        def client(key, token, **options):
+            return LabRunner(key, token, transport=httpx.MockTransport(handler), **options)
 
         with (
             tempfile.TemporaryDirectory() as tmp,

@@ -8,6 +8,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from .errors import LabError
 from .gameplay import check_location, matches_answer, normalize_answer, stage_by_id
+from .http_debug import Trace, format_http
 from .models import (
     GUID,
     Account,
@@ -70,12 +71,14 @@ class LabRunner:
         *,
         timeout: float = 15,
         transport: httpx.AsyncBaseTransport | None = None,
+        trace: Trace | None = None,
     ):
         _validate(_CREDENTIAL, consumer_key, "A valid application consumer key is required.")
         if access_token is not None:
             _validate(_CREDENTIAL, access_token, "Invalid access token.")
         if not _positive(timeout):
             raise LabError("input", "Invalid request timeout.")
+        self._trace = trace
         self._key = consumer_key
         self._token = access_token
         self._http = httpx.AsyncClient(transport=transport, timeout=timeout, follow_redirects=False)
@@ -113,12 +116,16 @@ class LabRunner:
         request = httpx.Request(
             "GET" if body is None else "POST", _BASE + path, headers=headers, json=body
         )
+        if self._trace is not None:
+            self._trace(format_http(request))
         try:
             response = await self._http.send(request)
         except httpx.TimeoutException:
             raise LabError("network", "Request timed out.") from None
         except httpx.HTTPError:
             raise LabError("network", "Unable to reach Adventure Lab.") from None
+        if self._trace is not None:
+            self._trace(format_http(response))
         if not response.is_success:
             status = response.status_code
             hint = (

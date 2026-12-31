@@ -7,6 +7,7 @@ from importlib.resources import files
 import httpx
 
 from .client import LabRunner
+from .http_debug import Trace
 from .models import Position
 
 _DETAIL = json.loads(files("labrunner").joinpath("demo.json").read_text(encoding="utf-8"))
@@ -49,5 +50,5 @@ def _respond(request: httpx.Request) -> httpx.Response:
     return httpx.Response(404)
 
 
-def client() -> LabRunner:
-    return LabRunner("offline", "offline", transport=httpx.MockTransport(_respond))
+def client(*, trace: Trace | None = None) -> LabRunner:
+    return LabRunner("offline", "offline", transport=httpx.MockTransport(_respond), trace=trace)
