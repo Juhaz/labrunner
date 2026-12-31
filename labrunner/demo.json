@@ -1,0 +1,48 @@
+{
+  "adventureGuid": "a0000000-0000-4000-8000-000000000001",
+  "title": "Lights on the waterfront",
+  "stageSummaries": [
+    {
+      "journalMessage": "The first bridge here was built from spare boat timbers.",
+      "id": "b0000000-0000-4000-8000-000000000001",
+      "title": "The footbridge",
+      "isComplete": true,
+      "location": {
+        "latitude": 60.16,
+        "longitude": 24.95
+      },
+      "geofencingRadius": 20,
+      "challengeType": "SingleChoice",
+      "question": "What flows under the bridge?",
+      "isFinal": false,
+      "findCodeHashBase16V2": "dfd1deedd5b591ca9037c1f7d81e9898"
+    },
+    {
+      "id": "b0000000-0000-4000-8000-000000000002",
+      "title": "The ferry landing",
+      "description": "On the dock a brass lantern hangs from a hook.",
+      "isComplete": false,
+      "location": {
+        "latitude": 60.16,
+        "longitude": 24.95
+      },
+      "geofencingRadius": 20,
+      "challengeType": "MultiChoice",
+      "question": "What hangs from the hook?",
+      "isFinal": false,
+      "answerCodeHashesBase16V2": [
+        "492d59316f1ada6e4701597c23157ef8",
+        "74c7f6c982dc2b064172025f9e6b8d21"
+      ]
+    }
+  ],
+  "description": "Follow the river to the old ferry landing. This is a fictional offline adventure.",
+  "isArchived": false,
+  "completedStagesCount": 1,
+  "location": {
+    "latitude": 60.16,
+    "longitude": 24.95
+  },
+  "adventureType": "Nonsequential",
+  "completionStatus": "InProgress"
+}

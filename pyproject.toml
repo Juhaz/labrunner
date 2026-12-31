@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "labrunner"
+version = "0.2.3"
+description = "Async Adventure Lab mobile API library and command line client"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["httpx>=0.27,<1", "pydantic>=2.11,<3"]
+
+[project.scripts]
+labrunner = "labrunner.cli:main"
+
+[tool.setuptools]
+packages = ["labrunner"]
+
+[tool.setuptools.package-data]
+labrunner = ["py.typed", "demo.json"]
+
+[tool.ruff]
+line-length = 100
